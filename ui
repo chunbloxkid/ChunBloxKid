@@ -1,0 +1,139 @@
+local ChunBloxKidUI = {}
+
+local WINDUI_URL = "https://github.com/Footagesus/WindUI/releases/download/1.6.66/main.lua"
+local THEME_NAME = "Chun Blox Kid - Glass"
+
+local DEFAULT_TABS = {
+    { Key = "Bounty",   Title = "Auto Bounty" },
+    { Key = "Skills",   Title = "Skill Config" },
+    { Key = "Attacks",  Title = "Combat Settings" },
+    { Key = "ESP",      Title = "ESP" },
+    { Key = "Server",   Title = "Server" },
+    { Key = "Settings", Title = "Settings" },
+}
+
+local function loadWindUI()
+    local source = game:HttpGet(WINDUI_URL)
+    local chunk = loadstring(source)
+    assert(type(chunk) == "function", "WindUI source did not compile")
+
+    local library = chunk()
+    assert(type(library) == "table" and type(library.CreateWindow) == "function",
+        "WindUI did not expose CreateWindow")
+    return library
+end
+
+local function applyGlassTheme(WindUI)
+    local theme = {
+        Name = THEME_NAME,
+        Accent = Color3.fromRGB(123, 111, 255),
+        Background = Color3.fromRGB(12, 17, 32),
+        Outline = Color3.fromRGB(105, 197, 255),
+        Text = Color3.fromRGB(240, 246, 255),
+        Placeholder = Color3.fromRGB(145, 162, 188),
+        Button = Color3.fromRGB(38, 50, 78),
+        Icon = Color3.fromRGB(107, 222, 245),
+    }
+
+    local okThemes, themes = pcall(function()
+        return WindUI:GetThemes()
+    end)
+    if not okThemes or type(themes) ~= "table" or not themes[THEME_NAME] then
+        WindUI:AddTheme(theme)
+    end
+    WindUI:SetTheme(THEME_NAME)
+    pcall(function()
+        WindUI:SetNotificationLower(true)
+    end)
+end
+
+local function buildTabs(Window, options)
+    local tabs = {}
+
+    if options.DiscordTab ~= false then
+        tabs.Discord = Window:Tab({ Title = "Discord" })
+        tabs.Discord:Paragraph({
+            Title = "Chun Blox Kid",
+            Desc = "Discord\nComing Soon",
+            Image = "message-circle",
+            ImageSize = 20,
+            Color = "White",
+        })
+    end
+
+    local definitions = options.Tabs or DEFAULT_TABS
+    assert(type(definitions) == "table", "Tabs must be an array of {Key, Title} entries")
+
+    for _, definition in ipairs(definitions) do
+        assert(type(definition) == "table" and type(definition.Key) == "string"
+            and type(definition.Title) == "string", "Each tab needs string Key and Title fields")
+        assert(definition.Key ~= "Discord" or options.DiscordTab == false,
+            "Discord is reserved for the built-in Coming Soon tab")
+        tabs[definition.Key] = Window:Tab({
+            Title = definition.Title,
+            Icon = definition.Icon,
+        })
+    end
+
+    return tabs
+end
+
+function ChunBloxKidUI.Create(options)
+    options = options or {}
+    assert(type(options) == "table", "Create options must be a table")
+
+    local WindUI = options.WindUI or loadWindUI()
+    assert(type(WindUI) == "table" and type(WindUI.CreateWindow) == "function",
+        "A valid WindUI library is required")
+
+    applyGlassTheme(WindUI)
+
+    local title = options.Title or "Chun Blox Kid"
+    local windowConfig = {
+        Title = title,
+        Author = options.Author or "Discord: Coming Soon",
+        Folder = options.Folder or "ChunBloxKid",
+        Size = UDim2.fromOffset(640, 520),
+        MinSize = Vector2.new(560, 420),
+        MaxSize = Vector2.new(820, 680),
+        SideBarWidth = 170,
+        Theme = THEME_NAME,
+        Transparent = true,
+        Acrylic = true,
+        Resizable = true,
+        HideSearchBar = true,
+        ScrollBarEnabled = false,
+        OpenButton = {
+            Title = "Chun Blox Kid",
+            CornerRadius = UDim.new(1, 0),
+            StrokeThickness = 2,
+            Enabled = true,
+            OnlyMobile = false,
+            Draggable = true,
+            OnlyIcon = false,
+            Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, Color3.fromHex("#655BFF")),
+                ColorSequenceKeypoint.new(1, Color3.fromHex("#22D3EE")),
+            }),
+        },
+    }
+    if type(options.WindowOptions) == "table" then
+        for key, value in pairs(options.WindowOptions) do
+            windowConfig[key] = value
+        end
+    end
+
+    local Window = WindUI:CreateWindow(windowConfig)
+    assert(Window, "WindUI failed to create the window")
+
+    local Tabs = buildTabs(Window, options)
+
+    return {
+        WindUI = WindUI,
+        Window = Window,
+        Tabs = Tabs,
+        ThemeName = THEME_NAME,
+    }
+end
+
+return ChunBloxKidUI
