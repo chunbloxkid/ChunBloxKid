@@ -191,6 +191,12 @@ function ChunBloxKidUI.Create(options)
     local Window = WindUI:CreateWindow(windowConfig)
     assert(Window, "WindUI failed to create the window")
 
+    -- Keep the red Close and yellow Minimize controls, but remove the green
+    -- Fullscreen/Maximize control from the Mac-style title bar.
+    pcall(function()
+        Window:DisableTopbarButtons({ "Fullscreen" })
+    end)
+
     -- A small edition tag gives the header a finished, branded look.
     -- Keep it optional so older WindUI builds can still create the window.
     pcall(function()
