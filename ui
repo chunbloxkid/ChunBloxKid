@@ -1,6 +1,6 @@
 --[[
     Chun Blox Kid - Shared UI Module
-    Version: 1.1 | Midnight Glass Edition
+    Version: 1.2 | Midnight Glass Edition
 
     Usage:
         local UI = loadstring(game:HttpGet("YOUR_RAW_UI_URL"))()
@@ -21,7 +21,7 @@ local DEFAULT_TABS = {
     { Key = "Skills",   Title = "Skill Config",     Icon = "wand-sparkles" },
     { Key = "Attacks",  Title = "Combat Settings",  Icon = "swords" },
     { Key = "ESP",      Title = "ESP",              Icon = "scan-eye" },
-    { Key = "Server",   Title = "Server",           Icon = "globe-2" },
+    { Key = "Server",   Title = "Server",           Icon = "server" },
     { Key = "Settings", Title = "Settings",         Icon = "sliders-horizontal" },
 }
 
@@ -144,8 +144,7 @@ function ChunBloxKidUI.Create(options)
     local title = options.Title or "Chun Blox Kid"
     local windowConfig = {
         Title = title,
-        Icon = "sparkles",
-        Author = options.Author or "MIDNIGHT GLASS  •  DISCORD: COMING SOON",
+        Icon = "crown",
         Folder = options.Folder or "ChunBloxKid",
 
         Size = UDim2.fromOffset(680, 530),
@@ -197,15 +196,7 @@ function ChunBloxKidUI.Create(options)
         Window:DisableTopbarButtons({ "Fullscreen" })
     end)
 
-    -- A small edition tag gives the header a finished, branded look.
-    -- Keep it optional so older WindUI builds can still create the window.
-    pcall(function()
-        Window:Tag({
-            Title = "GLASS EDITION",
-            Icon = "sparkles",
-            Color = Color3.fromRGB(126, 111, 255),
-        })
-    end)
+    -- Keep the header minimal: crown icon + Chun Blox Kid title only.
 
     local Tabs = buildTabs(Window, options)
 
@@ -214,7 +205,7 @@ function ChunBloxKidUI.Create(options)
         Window = Window,
         Tabs = Tabs,
         ThemeName = THEME_NAME,
-        Version = "1.1",
+        Version = "1.2",
     }
 end
 
