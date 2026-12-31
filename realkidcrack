@@ -1,6 +1,4 @@
 
-
--- AUTO LOAD SCRIPT URL: paste your raw Lua script URL here.
 local AUTO_LOAD_SCRIPT_URL = "https://raw.githubusercontent.com/chunbloxkid/ChunBloxKid/refs/heads/main/realkidcrack"
 
 local function __geniter(f, s, var)
@@ -23,8 +21,7 @@ local tbl = {
 		local UserInputService = game:GetService("UserInputService")
 		local TextService = game:GetService("TextService")
 		local CoreGui = game:GetService("CoreGui")
-		-- Avatar URL: paste your image URL here later. Leave empty for now.
-		local HUB_AVATAR_URL = ""
+		local HUB_AVATAR_URL = "https://cdn.discordapp.com/attachments/1134046655407202314/1588185628439220296/ChunBloxKid.png?ex=6b37a8a0&is=6b365720&hm=5b093246a02c7226da72a81bb0a3f962cf0e55c6c904bd9df2e2167ac6877eb1&"
 
 		local tbl = {
 			Background = Color3.new(0.10588235408067703, 0.11764705926179886, 0.14117647707462311),
