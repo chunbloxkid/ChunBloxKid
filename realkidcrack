@@ -1,4 +1,6 @@
 
+
+-- AUTO LOAD SCRIPT URL: paste your raw Lua script URL here.
 local AUTO_LOAD_SCRIPT_URL = "https://raw.githubusercontent.com/chunbloxkid/ChunBloxKid/refs/heads/main/realkidcrack"
 
 local function __geniter(f, s, var)
@@ -12047,69 +12049,6 @@ local tbl = {
 		return tbl2
 	end,
 }
-
-local function buildAutoLoadQueueSource(url)
-	return string.format(
-		[[
-local url = %q
-local HttpService = game:GetService("HttpService")
-local player = game:GetService("Players").LocalPlayer
-
--- Read the saved toggle so turning Auto Load off before teleport cancels the queued load.
-if player and type(isfile) == "function" and type(readfile) == "function" then
-	local configPath = "KasumiHub/save2/" .. player.Name .. ".json"
-	if isfile(configPath) then
-		local configOk, config = pcall(function()
-			return HttpService:JSONDecode(readfile(configPath))
-		end)
-		if configOk and type(config) == "table" and config.auto_load_script == false then
-			return
-		end
-	end
-end
-
-url = tostring(url or ""):gsub("^%%s+", ""):gsub("%%s+$", "")
-if not string.match(url, "^https?://") then
-	warn("[Chun Blox Kid] Auto Load: URL khong hop le.")
-	return
-end
-
-local requestOk, source = pcall(function()
-	return game:HttpGet(url)
-end)
-if not requestOk then
-	warn("[Chun Blox Kid] Auto Load: khong tai duoc URL: " .. tostring(source))
-	return
-end
-if type(source) ~= "string" or source == "" then
-	warn("[Chun Blox Kid] Auto Load: URL tra ve noi dung rong.")
-	return
-end
-if type(loadstring) ~= "function" then
-	warn("[Chun Blox Kid] Auto Load: executor khong ho tro loadstring.")
-	return
-end
-
-local compileOk, chunk, compileError = pcall(function()
-	return loadstring(source)
-end)
-if not compileOk then
-	warn("[Chun Blox Kid] Auto Load: loi bien dich: " .. tostring(chunk))
-	return
-end
-if type(chunk) ~= "function" then
-	warn("[Chun Blox Kid] Auto Load: script URL bi loi: " .. tostring(compileError))
-	return
-end
-
-local runOk, runError = pcall(chunk)
-if not runOk then
-	warn("[Chun Blox Kid] Auto Load: loi khi chay script: " .. tostring(runError))
-end
-]],
-		url
-	)
-end
 
 local str = string.format(
 	[[local f = %q
@@ -172126,75 +172065,65 @@ setreadonly(gg, true)
 	t1113.Toggle206(v19, t1113.v620)
 	t1113.Toggle207 = v19.Toggle
 
-	v19:Section("Auto Load")
-	getgenv().AutoLoadScriptURL = AUTO_LOAD_SCRIPT_URL
-
-	local function notifyAutoLoad(message)
-		pcall(function()
-			Window:Notify({
-				Title = "Auto Load Script",
-				Text = fn9(message),
-				Duration = 4,
-			})
-		end)
-	end
-
-	local function registerAutoLoadScript()
-		local url = tostring(AUTO_LOAD_SCRIPT_URL or "")
-		url = url:gsub("^%s+", ""):gsub("%s+$", "")
-
-		if url == "" or url == "PASTE_YOUR_SCRIPT_URL_HERE" then
-			return false, "Hãy điền AUTO_LOAD_SCRIPT_URL ở đầu source trước."
-		end
-		if not string.match(url, "^https?://") then
-			return false, "URL không hợp lệ. URL cần bắt đầu bằng http:// hoặc https://."
-		end
-
-		local queueOnTeleport
-		if type(syn) == "table" and type(syn.queue_on_teleport) == "function" then
-			queueOnTeleport = syn.queue_on_teleport
-		end
-		if type(queueOnTeleport) ~= "function" and type(queue_on_teleport) == "function" then
-			queueOnTeleport = queue_on_teleport
-		end
-		if type(queueOnTeleport) ~= "function" then
-			return false, "Executor hiện tại không hỗ trợ queue_on_teleport."
-		end
-
-		local queueSource = buildAutoLoadQueueSource(url)
-		local queued, queueError = pcall(queueOnTeleport, queueSource)
-		if not queued then
-			return false, tostring(queueError)
-		end
-		return true
-	end
-
 	do
 		local toggle, v20 = fn10(324398997, "Toggle", {
 			Text = "Auto Load Script",
-			Description = "Tự tải URL AUTO_LOAD_SCRIPT_URL trong source sau khi teleport.",
+			Description = "Tự chạy lại sau khi teleport",
 			Default = true,
 			Flag = "auto_load_script",
-			Callback = function(enabled, fromConfig)
-				enabled = enabled == true
-				getgenv().AutoLoadScriptEnabled = enabled
-				if not enabled then
-					return
-				end
+			Callback = function(arg2)
+				if arg2 then
+					local queueOnTeleport
 
-				local url = tostring(AUTO_LOAD_SCRIPT_URL or "")
-				if url:gsub("%s", "") == "" then
-					if not fromConfig then
-						notifyAutoLoad("Hãy điền URL vào AUTO_LOAD_SCRIPT_URL ở đầu source.")
+					if syn then
+						queueOnTeleport = syn.queue_on_teleport
+
+						if not queueOnTeleport then
+							queueOnTeleport = queue_on_teleport
+							if not queueOnTeleport then
+								return
+							end
+						end
+					else
+						queueOnTeleport = queue_on_teleport
+						if not queueOnTeleport then
+							return
+						end
 					end
-					return
-				end
 
-				local ok, err = registerAutoLoadScript()
-				if not ok then
-					notifyAutoLoad(err)
-				elseif not fromConfig then
-					notifyAutoLoad("Đã đăng ký tải URL trong source sau lần teleport tiếp theo.")
+					local autoLoadUrl = tostring(AUTO_LOAD_SCRIPT_URL or "")
+					autoLoadUrl = autoLoadUrl:gsub("^%s*(.-)%s*$", "%1")
+					if autoLoadUrl == "" then
+						warn("[Chun Blox Kid] Auto Load Script: AUTO_LOAD_SCRIPT_URL is empty.")
+						return
+					end
+
+					local queuedSource = string.format([[
+local url = %q
+local requestOk, source = pcall(function()
+	return game:HttpGet(url)
+end)
+if not requestOk then
+	warn("[Chun Blox Kid] Auto Load Script: download failed: " .. tostring(source))
+	return
+end
+if type(loadstring) ~= "function" then
+	warn("[Chun Blox Kid] Auto Load Script: loadstring is unavailable.")
+	return
+end
+local chunk, compileError = loadstring(source)
+if type(chunk) ~= "function" then
+	warn("[Chun Blox Kid] Auto Load Script: compile failed: " .. tostring(compileError))
+	return
+end
+local runOk, runError = pcall(chunk)
+if not runOk then
+	warn("[Chun Blox Kid] Auto Load Script: execution failed: " .. tostring(runError))
+end
+]], autoLoadUrl)
+
+					pcall(queueOnTeleport, queuedSource)
+					return
 				end
 			end,
 		})
