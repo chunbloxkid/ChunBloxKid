@@ -230,7 +230,9 @@ local Window = WindUI:CreateWindow({
     }
 })
 
-local UI = {}
+local UI = {
+	UI = Window:Close()
+}
 
 local Tabs = {
     Discord = Window:Tab({ Title = "Discord" }),
