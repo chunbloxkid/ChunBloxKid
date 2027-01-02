@@ -340,7 +340,7 @@ local Settings = {
     },
     FastAttack = false,
     UsePortalShortcut = true,
-    PauseFastAttackAt20 = true,
+    PauseFastAttackHPPercent = 20,
     FlightSpeed = 200,
     FlightSpeedV4 = 250,
     FruitM1 = false,
@@ -409,6 +409,7 @@ local INTERNAL_CONFIG_KEYS = {
 }
 
 local OBSOLETE_CONFIG_KEYS = {
+    PauseFastAttackAt20 = true, -- legacy fixed 20% setting
     LockCounts = true,
     Blacklist = true,
     FastAttackMode = true,
@@ -427,6 +428,17 @@ local function ApplyConfigTable(data)
             Settings[key] = value
         end
     end
+    -- Migrate the old fixed 20% toggle to the new adjustable threshold.
+    if data.PauseFastAttackHPPercent ~= nil then
+        Settings.PauseFastAttackHPPercent = math.clamp(
+            math.floor((tonumber(data.PauseFastAttackHPPercent) or 20) + 0.5), 0, 100
+        )
+    elseif data.PauseFastAttackAt20 ~= nil then
+        Settings.PauseFastAttackHPPercent = data.PauseFastAttackAt20 == true and 20 or 0
+    end
+    Settings.PauseFastAttackHPPercent = math.clamp(
+        math.floor((tonumber(Settings.PauseFastAttackHPPercent) or 20) + 0.5), 0, 100
+    )
     Settings.UserWebhookURL = type(Settings.UserWebhookURL) == "string" and Settings.UserWebhookURL or ""
     Settings.UserWebhookEnabled = Settings.UserWebhookEnabled == true
     if type(data.V4Only) == "table" then
@@ -5425,10 +5437,14 @@ end
 do
 local function PerformFastAttack()
     if PortalTravel.Active then return end
-    if Settings.PauseFastAttackAt20 and CurrentTarget then
+    local pauseAttackPercent = math.clamp(
+        tonumber(Settings.PauseFastAttackHPPercent) or 20, 0, 100
+    )
+    -- 0% disables the pause; 100% pauses immediately even at full target HP.
+    if pauseAttackPercent > 0 and CurrentTarget then
         local targetHumanoid = GetHumanoid(CurrentTarget)
         if targetHumanoid and targetHumanoid.MaxHealth > 0
-            and (targetHumanoid.Health / targetHumanoid.MaxHealth) <= 0.20 then
+            and (targetHumanoid.Health / targetHumanoid.MaxHealth) <= (pauseAttackPercent / 100) then
             return
         end
     end
@@ -6174,12 +6190,16 @@ UI["UsePortalShortcut"] = Tabs.Attacks:Toggle({
     end
 })
 
-UI["PauseFastAttackAt20"] = Tabs.Attacks:Toggle({
-    Title = "Pause Fast Attack at 20% HP",
-    Desc = "Tạm dừng đánh nhanh khi máu mục tiêu còn 20% trở xuống.",
-    Value = Settings.PauseFastAttackAt20,
+UI["PauseFastAttackHPPercent"] = Tabs.Attacks:Slider({
+    Title = "Pause Fast Attack at HP (%)",
+    Desc = "Chọn ngưỡng máu mục tiêu để tạm dừng Fast Attack. 0% = tắt; 100% = tạm dừng ngay cả khi mục tiêu còn đầy máu.",
+    Value = { Min = 0, Max = 100, Default = Settings.PauseFastAttackHPPercent },
+    Step = 1,
+    IsTextbox = true,
     Callback = function(value)
-        Settings.PauseFastAttackAt20 = value == true
+        Settings.PauseFastAttackHPPercent = math.clamp(
+            math.floor((tonumber(value) or 20) + 0.5), 0, 100
+        )
     end
 })
 
@@ -6476,7 +6496,7 @@ local SYNC_ITEMS = {
     { "LockBountyAmount", "value", function() return FormatBountyMillions(Settings.LockBountyTarget) end },
     { "FastAttack", "toggle", function() return Settings.FastAttack end },
     { "UsePortalShortcut", "toggle", function() return Settings.UsePortalShortcut end },
-    { "PauseFastAttackAt20", "toggle", function() return Settings.PauseFastAttackAt20 end },
+    { "PauseFastAttackHPPercent", "value", function() return Settings.PauseFastAttackHPPercent end },
     { "FlightSpeed", "value", function() return Settings.FlightSpeed end },
     { "FruitM1", "toggle", function() return Settings.FruitM1 end },
     { "Dragonstorm", "toggle", function() return Settings.Dragonstorm end },
