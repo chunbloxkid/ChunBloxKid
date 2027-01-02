@@ -5435,12 +5435,12 @@ local function GetAttackTargets()
 end
 
 do
-local function PerformNormalAttack()
+local function PerformFastAttack()
     if PortalTravel.Active then return end
-
     local pauseAttackPercent = math.clamp(
         tonumber(Settings.PauseFastAttackHPPercent) or 20, 0, 100
     )
+    -- 0% disables the pause; 100% pauses immediately even at full target HP.
     if pauseAttackPercent > 0 and CurrentTarget then
         local targetHumanoid = GetHumanoid(CurrentTarget)
         if targetHumanoid and targetHumanoid.MaxHealth > 0
@@ -5448,21 +5448,37 @@ local function PerformNormalAttack()
             return
         end
     end
-
-    local character = LocalPlayer.Character
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    local equipped = character and (character:FindFirstChildOfClass("Tool")
-        or character:FindFirstChild("EquippedWeapon"))
-    if not humanoid or humanoid.Health <= 0 or not equipped then return end
-
-    -- Use ordinary M1 input instead of directly firing RegisterAttack/RegisterHit remotes.
-    local virtualUser = game:GetService("VirtualUser")
+    local char = LocalPlayer.Character
+    if not char then return end
+    if not (char:FindFirstChildOfClass("Tool") or char:FindFirstChild("EquippedWeapon")) then return end
+    local targets = GetAttackTargets()
+    if #targets == 0 then return end
+    if not AttackState.AttackRemote then
+        AttackState.AttackRemote = Net:WaitForChild("RE/RegisterAttack")
+        AttackState.HitRemote = Net:WaitForChild("RE/RegisterHit")
+        AttackState.Seed = Net:FindFirstChild("seed")
+    end
+    local mainTarget = targets[1]
+    local hitList = {}
+    for _, target in ipairs(targets) do
+        table.insert(hitList, { target.Model, target.Root })
+    end
     pcall(function()
-        virtualUser:CaptureController()
-        virtualUser:Button1Down(Vector2.new(0, 0), Workspace.CurrentCamera.CFrame)
-        task.wait(0.05)
-        virtualUser:Button1Up(Vector2.new(0, 0), Workspace.CurrentCamera.CFrame)
+        AttackState.AttackRemote:FireServer(0)
+        AttackState.HitRemote:FireServer(mainTarget.Head, hitList)
     end)
+    if AttackState.FoundRemote and AttackState.FoundRemoteId then
+        pcall(function()
+            local seedValue = AttackState.Seed and AttackState.Seed:InvokeServer() or 1
+            local encryptedId = bit32.bxor(AttackState.FoundRemoteId + 909090, seedValue * 2)
+            local rawName = "RE/RegisterHit"
+            local timestamp = math.floor(Workspace:GetServerTimeNow() / 10 % 10) + 1
+            local encryptedName = string.gsub(rawName, ".", function(c)
+                return string.char(bit32.bxor(string.byte(c), timestamp))
+            end)
+            AttackState.FoundRemote:FireServer(encryptedName, encryptedId, mainTarget.Head, hitList)
+        end)
+    end
 end
 
 task.spawn(function()
@@ -5471,8 +5487,10 @@ task.spawn(function()
             task.wait(0.2)
             continue
         end
-        SafeCall(PerformNormalAttack)
-        task.wait(0.12)
+        local startTime = tick()
+        SafeCall(PerformFastAttack)
+        local elapsed = tick() - startTime
+        task.wait(math.max(0.05 - elapsed, 0.001))
     end
 end)
 end
@@ -5744,21 +5762,9 @@ task.spawn(function()
             HopPhase = "idle"
         end
 
-        -- Suspended X-Portal targets get a return window, but must not block
-        -- server-hop forever when they never come back near us.
-        local suspendedCount = 0
-        for suspendedPlayer, record in pairs(SuspendedPortalTargets) do
-            if not suspendedPlayer or suspendedPlayer.Parent ~= Players
-                or not record or tick() - (record.SuspendedAt or tick()) >= 45 then
-                SuspendedPortalTargets[suspendedPlayer] = nil
-            else
-                suspendedCount += 1
-            end
-        end
-
         -- A single empty scan is not proof that the server has no target.
         -- Require a minimum server age, stable player roster, and repeated fast scans.
-        if not CurrentTarget and suspendedCount == 0 and IsNoTargetConfirmed() then
+        if not CurrentTarget and next(SuspendedPortalTargets) == nil and IsNoTargetConfirmed() then
             if IsBountyAtRisk() then
                 HopInterruptedByDanger = true
                 if not HopActive() then
@@ -6185,8 +6191,8 @@ UI["UsePortalShortcut"] = Tabs.Attacks:Toggle({
 })
 
 UI["PauseFastAttackHPPercent"] = Tabs.Attacks:Slider({
-    Title = "Pause Attack at HP (%)",
-    Desc = "Chọn ngưỡng máu mục tiêu để tạm dừng đòn đánh thường (M1). 0% = tắt; 100% = tạm dừng ngay cả khi mục tiêu còn đầy máu.",
+    Title = "Pause Fast Attack at HP (%)",
+    Desc = "Chọn ngưỡng máu mục tiêu để tạm dừng Fast Attack. 0% = tắt; 100% = tạm dừng ngay cả khi mục tiêu còn đầy máu.",
     Value = { Min = 0, Max = 100, Default = Settings.PauseFastAttackHPPercent },
     Step = 1,
     IsTextbox = true,
