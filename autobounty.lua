@@ -230,6 +230,11 @@ local Window = WindUI:CreateWindow({
     }
 })
 
+-- Start with the main window hidden; the floating Chun Blox Kid button remains available.
+pcall(function()
+    Window:Close()
+end)
+
 local UI = {}
 
 local Tabs = {
@@ -531,6 +536,34 @@ end
 
 local CurrentTarget = nil
 local CurrentTargetRoot = nil
+local CurrentTargetCharacter = nil
+-- Players who suddenly disappear or move beyond the long-distance threshold are
+-- temporarily excluded from target selection until they return close enough.
+local SuspendedPortalTargets = {}
+local TARGET_PORTAL_ESCAPE_DISTANCE = 30000
+local TARGET_PORTAL_JUMP_DISTANCE = 3500
+local TARGET_PORTAL_JUMP_WINDOW = 1.0
+local TARGET_PORTAL_RETURN_DISTANCE = 2000
+local TARGET_MISSING_ROOT_GRACE = 1.0
+local CurrentTargetLastPosition = nil
+local CurrentTargetLastPositionAt = nil
+
+local function IsTargetPortalEscape(targetRoot, myRoot)
+    if not targetRoot or not myRoot then return false end
+    if (targetRoot.Position - myRoot.Position).Magnitude >= TARGET_PORTAL_ESCAPE_DISTANCE then
+        return true
+    end
+
+    local lastPosition = CurrentTargetLastPosition
+    local lastAt = CurrentTargetLastPositionAt
+    if lastPosition and lastAt and tick() - lastAt <= TARGET_PORTAL_JUMP_WINDOW then
+        if (targetRoot.Position - lastPosition).Magnitude >= TARGET_PORTAL_JUMP_DISTANCE then
+            return true
+        end
+    end
+    return false
+end
+
 local TargetDeathConnection = nil
 local TargetHealthConnection = nil
 local TargetWasDamaged = false
@@ -1104,7 +1137,7 @@ local function GetNearestTarget()
 
     local candidates = {}
     for _, plr in ipairs(Players:GetPlayers()) do
-        if not LockGuard.IsLockedOut(plr) then
+        if not SuspendedPortalTargets[plr] and not LockGuard.IsLockedOut(plr) then
             local ok = select(1, EvaluateTarget(plr))
             if ok then
                 local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
@@ -2171,6 +2204,7 @@ local function SetPortalMovementLock(enabled)
 end
 
 IsPortalJobCurrent = function(targetPlayer, targetRoot, character)
+    local myRoot = GetHRP(LocalPlayer)
     return Settings.AutoBounty
         and CurrentTarget == targetPlayer
         and targetPlayer ~= nil
@@ -2178,7 +2212,8 @@ IsPortalJobCurrent = function(targetPlayer, targetRoot, character)
         and targetPlayer.Character == character
         and targetRoot ~= nil
         and targetRoot.Parent == character
-        and LocalPlayer.Character ~= nil
+        and myRoot ~= nil
+        and not IsTargetPortalEscape(targetRoot, myRoot)
 end
 
 local function ActivateGatewayButton(button)
@@ -2239,6 +2274,12 @@ TryPortalShortcut = function(targetRoot)
         and PortalTravel.WaitingCharacter == targetCharacter
 
     local directDistance = (targetRoot.Position - myRoot.Position).Magnitude
+    -- Never start C Portal if the current player has just used a long teleport.
+    if IsTargetPortalEscape(targetRoot, myRoot) then
+        ClearPortalCooldownWait()
+        return false
+    end
+
     -- Portal C is only useful while the target is beyond the shortcut threshold.
     -- If Auto Flee interrupted an existing cooldown wait and we are now back
     -- within 2,000 studs, cancel that stale wait so combat/equipment can resume.
@@ -2570,10 +2611,11 @@ local function ChaseStep()
         return
     end
 
-    local targetRoot = CurrentTarget
-        and CurrentTarget.Character
-        and CurrentTarget.Character:FindFirstChild("HumanoidRootPart")
-    if not targetRoot then
+    local targetCharacter = CurrentTarget and CurrentTarget.Character
+    local targetRoot = targetCharacter
+        and targetCharacter:FindFirstChild("HumanoidRootPart")
+    if not targetRoot and CurrentTargetRoot
+        and CurrentTargetRoot.Parent == targetCharacter then
         targetRoot = CurrentTargetRoot
     end
     if not targetRoot or not targetRoot.Parent then
@@ -2586,8 +2628,20 @@ local function ChaseStep()
         return
     end
     CurrentTargetRoot = targetRoot
+    CurrentTargetCharacter = targetRoot.Parent
     Aim.Part = targetRoot
     Aim.Pos = targetRoot.CFrame
+
+    -- Stop chasing a target immediately after a large position jump.
+    if IsTargetPortalEscape(targetRoot, myHRP) then
+        if PortalTravel.WaitingForCooldown then
+            PortalTravel.ClearCooldownWait()
+        end
+        StopTween()
+        NoclipStop()
+        ChaseSample = nil
+        return
+    end
 
     if Aim.SoruActive then return end
 
@@ -2705,32 +2759,129 @@ local function ResetTarget()
     Stay.Combat = {}
     CurrentTarget = nil
     CurrentTargetRoot = nil
+    CurrentTargetCharacter = nil
+    CurrentTargetLastPosition = nil
+    CurrentTargetLastPositionAt = nil
     UpdateAimTarget()
     ChaseSample = nil
     StopTween()
 end
-local function SetTarget(plr)
+
+local function SetTarget(plr, restoreState)
     LockGuard.EnsureServerScope()
-    if not plr or LockGuard.IsBlacklisted(plr) then return false end
+    local restoring = type(restoreState) == "table" and restoreState.Player == plr
+    if not plr or (not restoring and LockGuard.IsBlacklisted(plr)) then return false end
     DisconnectTargetDeathWatcher()
-    TargetWasDamaged = false
-    LockGuard.RegisterLock(plr)
     CurrentTarget = plr
+    CurrentTargetCharacter = plr.Character
+    local initialRoot = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+    CurrentTargetLastPosition = initialRoot and initialRoot.Position or nil
+    CurrentTargetLastPositionAt = CurrentTargetLastPosition and tick() or nil
+    if restoring then
+        -- Restoring an X-Portal-escaped target is the same lock, not a new lock.
+        -- Preserve its timer and kill evidence so target switching cannot bypass LockTime.
+        TargetWasDamaged = restoreState.TargetWasDamaged == true
+        TargetBountyAtLock = restoreState.TargetBountyAtLock
+        TargetLockStart = tonumber(restoreState.TargetLockStart) or tick()
+    else
+        TargetWasDamaged = false
+        LockGuard.RegisterLock(plr)
+        local ownStats = LocalPlayer:FindFirstChild("leaderstats")
+        local ownBounty = ownStats and ownStats:FindFirstChild("Bounty/Honor")
+        TargetBountyAtLock = ownBounty and tonumber(ownBounty.Value) or nil
+        TargetLockStart = tick()
+    end
     Stay.Combat = {}
     Stay:UpdateEngagement(plr)
-    local ownStats = LocalPlayer:FindFirstChild("leaderstats")
-    local ownBounty = ownStats and ownStats:FindFirstChild("Bounty/Honor")
-    TargetBountyAtLock = ownBounty and tonumber(ownBounty.Value) or nil
-    CurrentTargetRoot = plr and plr.Character
+    CurrentTargetRoot = plr.Character
         and plr.Character:FindFirstChild("HumanoidRootPart") or nil
     BindTargetDeathWatcher(plr)
     ChaseSample = nil
     TargetInvalidSince = nil
-    TargetLockStart = tick()
     NoTargetSince = nil
     NoTargetConfirmScans = 0
     StopTween()
     return true
+end
+
+local function SuspendCurrentTarget(reason)
+    local plr = CurrentTarget
+    if not plr then return false end
+
+    if not SuspendedPortalTargets[plr] then
+        SuspendedPortalTargets[plr] = {
+            Player = plr,
+            Character = CurrentTargetCharacter or plr.Character,
+            TargetWasDamaged = TargetWasDamaged,
+            TargetBountyAtLock = TargetBountyAtLock,
+            TargetLockStart = TargetLockStart,
+            SuspendedAt = tick(),
+            Reason = tostring(reason or "portal_escape")
+        }
+    end
+
+    if PortalTravel.WaitingForCooldown then
+        PortalTravel.ClearCooldownWait()
+    end
+    ResetTarget()
+    TargetInvalidSince = nil
+    NextTargetSwitch = 0
+    return true
+end
+
+local function TryRestoreSuspendedPortalTarget()
+    if PortalTravel.Active then return false end
+    local myRoot = GetHRP(LocalPlayer)
+    if not myRoot then return false end
+
+    local bestPlayer, bestRecord
+    local bestDistance = math.huge
+
+    for plr, record in pairs(SuspendedPortalTargets) do
+        if not plr or plr.Parent ~= Players then
+            SuspendedPortalTargets[plr] = nil
+        else
+            local character = plr.Character
+            -- If the old character died and the player respawned, do not restore
+            -- the previous life as though it were the same PvP engagement.
+            if character and record.Character and character ~= record.Character then
+                SuspendedPortalTargets[plr] = nil
+            elseif character then
+                local humanoid = character:FindFirstChildOfClass("Humanoid")
+                if humanoid and humanoid.Health <= 0 then
+                    SuspendedPortalTargets[plr] = nil
+                else
+                    local root = character:FindFirstChild("HumanoidRootPart")
+                    if root then
+                        local distance = (root.Position - myRoot.Position).Magnitude
+                        if distance <= TARGET_PORTAL_RETURN_DISTANCE
+                            and distance < bestDistance
+                            and select(1, EvaluateTarget(plr)) then
+                            bestPlayer = plr
+                            bestRecord = record
+                            bestDistance = distance
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if not bestPlayer then return false end
+
+    SuspendedPortalTargets[bestPlayer] = nil
+    if PortalTravel.WaitingForCooldown then
+        PortalTravel.ClearCooldownWait()
+    end
+    if CurrentTarget then
+        ResetTarget()
+    end
+
+    local restored = SetTarget(bestPlayer, bestRecord)
+    if not restored then
+        SuspendedPortalTargets[bestPlayer] = bestRecord
+    end
+    return restored
 end
 
 
@@ -5502,18 +5653,53 @@ task.spawn(function()
         end
 
         if CurrentTarget then
-            Stay:UpdateEngagement(CurrentTarget)
-            local valid = EvaluateTarget(CurrentTarget)
-            local gone = not CurrentTarget:IsDescendantOf(Players)
-            if valid and not gone then
-                TargetInvalidSince = nil
-                CurrentTargetRoot = CurrentTarget.Character
-                    and CurrentTarget.Character:FindFirstChild("HumanoidRootPart")
-            else
+            local trackedTarget = CurrentTarget
+            Stay:UpdateEngagement(trackedTarget)
+            local gone = trackedTarget.Parent ~= Players
+            local targetCharacter = trackedTarget.Character
+            local targetRoot = targetCharacter
+                and targetCharacter:FindFirstChild("HumanoidRootPart")
+
+            if gone then
+                SuspendedPortalTargets[trackedTarget] = nil
                 ResetTarget()
                 TargetInvalidSince = nil
+            elseif not targetCharacter or not targetRoot then
+                -- A short replication gap is normal; only suspend after the root
+                -- has remained missing long enough to resemble an X Portal escape.
+                TargetInvalidSince = TargetInvalidSince or tick()
+                if tick() - TargetInvalidSince >= TARGET_MISSING_ROOT_GRACE then
+                    SuspendCurrentTarget("missing_character_or_root")
+                end
+            else
+                TargetInvalidSince = nil
+                CurrentTargetCharacter = targetCharacter
+                CurrentTargetRoot = targetRoot
+                local ownRoot = GetHRP(LocalPlayer)
+                if ownRoot then
+                    if IsTargetPortalEscape(targetRoot, ownRoot) then
+                        SuspendCurrentTarget("portal_or_extreme_distance")
+                    else
+                        -- Keep a short rolling anchor so a multi-frame X Portal
+                        -- movement is detected across the whole sampling window.
+                        if not CurrentTargetLastPositionAt
+                            or tick() - CurrentTargetLastPositionAt > TARGET_PORTAL_JUMP_WINDOW then
+                            CurrentTargetLastPosition = targetRoot.Position
+                            CurrentTargetLastPositionAt = tick()
+                        end
+                        local valid = EvaluateTarget(trackedTarget)
+                        if not valid then
+                            ResetTarget()
+                            TargetInvalidSince = nil
+                        end
+                    end
+                end
             end
         end
+
+        -- A suspended target gets priority again as soon as it returns within
+        -- direct-combat range. Otherwise the script keeps the nearest other target.
+        TryRestoreSuspendedPortalTarget()
 
         if CurrentTarget and TargetLockStart > 0
             and tick() - TargetLockStart >= Settings.LockTime then
@@ -5562,7 +5748,7 @@ task.spawn(function()
 
         -- A single empty scan is not proof that the server has no target.
         -- Require a minimum server age, stable player roster, and repeated fast scans.
-        if not CurrentTarget and IsNoTargetConfirmed() then
+        if not CurrentTarget and next(SuspendedPortalTargets) == nil and IsNoTargetConfirmed() then
             if IsBountyAtRisk() then
                 HopInterruptedByDanger = true
                 if not HopActive() then
